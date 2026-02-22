@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gesture Particle System</title>
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        background-color: #050510;
+        color: white;
+        font-family: sans-serif;
+      }
+      canvas {
+        display: block;
+      }
+      #video {
+        position: absolute;
+        top: 15px;
+        right: 15px;
+        width: 200px;
+        height: 150px;
+        border: 2px solid #00ff88;
+        border-radius: 8px;
+        background-color: #000;
+        z-index: 5;
+        object-fit: cover;
+        transform: scaleX(1);
+      }
+      #ui {
+        position: absolute;
+        top: 15px;
+        left: 15px;
+        z-index: 10;
+        pointer-events: none;
+        text-shadow: 1px 1px 2px black;
+      }
+      .controls {
+        margin-top: 10px;
+        padding: 10px;
+        background: rgba(0, 0, 0, 0.5);
+        border-radius: 8px;
+      }
+    </style>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"
+      crossorigin="anonymous"
+    ></script>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="ui">
+      <h2>Three.js + MediaPipe Particles</h2>
+      <div class="controls">
+        <p id="status">Loading camera and AI models...</p>
+        <p>🖐️ <b>Pinch:</b> Expand/Contract particles</p>
+        <p>
+          ✊ <b>Closed Fist:</b> Switch Shape (Bulat, Land, Sea, Sky, Heart)
+        </p>
+        <p>✋ <b>Move Hand:</b> Change Colors & Rotation</p>
+      </div>
+    </div>
+    <video id="video" autoplay playsinline></video>
+
+    <script type="module">
+      import * as THREE from "three";
+
+      // --- 1. THREE.JS SETUP ---
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(
+        75,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        1000,
+      );
+      camera.position.z = 60;
+      camera.position.y = 10;
+      camera.lookAt(0, 0, 0);
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+      });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      document.body.appendChild(renderer.domElement);
+
+      // --- 2. PARTICLE SYSTEM SETUP ---
+      const PARTICLE_COUNT = 6000;
+      const geometry = new THREE.BufferGeometry();
+      const positions = new Float32Array(PARTICLE_COUNT * 3);
+      const colors = new Float32Array(PARTICLE_COUNT * 3);
+
+      let currentShape = 0;
+      const targets = [];
+
+      // Initialize particles
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * 50;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * 50;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 50;
+
+        colors[i * 3] = 1.0;
+        colors[i * 3 + 1] = 1.0;
+        colors[i * 3 + 2] = 1.0;
+      }
+
+      geometry.setAttribute(
+        "position",
+        new THREE.BufferAttribute(positions, 3),
+      );
+      geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+
+      const material = new THREE.PointsMaterial({
+        size: 0.5,
+        vertexColors: true,
+        blending: THREE.AdditiveBlending,
+        transparent: true,
+        opacity: 0.8,
+      });
+
+      const particles = new THREE.Points(geometry, material);
+      scene.add(particles);
+
+      // --- 3. SHAPE GENERATORS ---
+      function generateBulat() {
+        const arr = [];
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const phi = Math.acos(-1 + (2 * i) / PARTICLE_COUNT);
+          const theta = Math.sqrt(PARTICLE_COUNT * Math.PI) * phi;
+          const r = 20;
+          arr.push(
+            new THREE.Vector3(
+              r * Math.cos(theta) * Math.sin(phi),
+              r * Math.sin(theta) * Math.sin(phi),
+              r * Math.cos(phi),
+            ),
+          );
+        }
+        return arr;
+      }
+
+      function generateHeart() {
+        const arr = [];
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const t = Math.random() * Math.PI * 2;
+          const x = 16 * Math.pow(Math.sin(t), 3);
+          const y =
+            13 * Math.cos(t) -
+            5 * Math.cos(2 * t) -
+            2 * Math.cos(3 * t) -
+            Math.cos(4 * t);
+          const z = (Math.random() - 0.5) * 6;
+          arr.push(new THREE.Vector3(x, y, z));
+        }
+        return arr;
+      }
+
+      function generateSea() {
+        const arr = [];
+        const grid = Math.sqrt(PARTICLE_COUNT);
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const x = ((i % grid) - grid / 2) * 1.5;
+          const z = (Math.floor(i / grid) - grid / 2) * 1.5;
+          // Add wave-like pattern to Y based on X and Z
+          const y = Math.sin(x * 0.2) * 2 + Math.cos(z * 0.2) * 2 - 15;
+          arr.push(new THREE.Vector3(x, y, z));
+        }
+        return arr;
+      }
+
+      function generateSky() {
+        const arr = [];
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const u = Math.random() * Math.PI * 2;
+          const v = (Math.random() * Math.PI) / 2; // Upper hemisphere only
+          const r = 30 + Math.random() * 20; // Spread out clouds
+          arr.push(
+            new THREE.Vector3(
+              r * Math.cos(u) * Math.sin(v),
+              r * Math.cos(v) + 10, // Elevate sky
+              r * Math.sin(u) * Math.sin(v),
+            ),
+          );
+        }
+        return arr;
+      }
+
+      function generateLand() {
+        const arr = [];
+        const grid = Math.sqrt(PARTICLE_COUNT);
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const x = ((i % grid) - grid / 2) * 1.5;
+          const z = (Math.floor(i / grid) - grid / 2) * 1.5;
+          // Hilly terrain logic
+          const y = Math.sin(x * 0.1) * Math.cos(z * 0.1) * 8 - 10;
+          arr.push(new THREE.Vector3(x, y, z));
+        }
+        return arr;
+      }
+
+      targets.push(
+        generateBulat(),
+        generateLand(),
+        generateSea(),
+        generateSky(),
+        generateHeart(),
+      );
+      const shapeNames = ["Bulat", "Land", "Sea", "Sky", "Heart"];
+
+      // --- 4. GESTURE & INTERACTION LOGIC ---
+      let expansionFactor = 1.0;
+      let baseHue = 0.6;
+      let isFist = false;
+      let lastFistTime = 0;
+
+      const videoElement = document.getElementById("video");
+      const statusText = document.getElementById("status");
+
+      function onResults(results) {
+        if (statusText.innerText.includes("Loading")) {
+          statusText.innerText = "System Ready. Show your hand!";
+          statusText.style.color = "#00ff88";
+        }
+
+        if (
+          results.multiHandLandmarks &&
+          results.multiHandLandmarks.length > 0
+        ) {
+          const landmarks = results.multiHandLandmarks[0];
+
+          // 1. Calculate Pinch (Thumb [4] to Index Finger [8]) for Expansion
+          const thumbTip = landmarks[4];
+          const indexTip = landmarks[8];
+          const dx = thumbTip.x - indexTip.x;
+          const dy = thumbTip.y - indexTip.y;
+          const pinchDistance = Math.sqrt(dx * dx + dy * dy);
+
+          expansionFactor = THREE.MathUtils.lerp(
+            expansionFactor,
+            Math.max(0.5, pinchDistance * 10),
+            0.1,
+          );
+
+          // 2. Map Hand X position to color Base Hue
+          baseHue = landmarks[9].x;
+
+          // 3. Detect Fist to switch shapes
+          const wrist = landmarks[0];
+          const middleTip = landmarks[12];
+          const distFist = Math.sqrt(
+            Math.pow(wrist.x - middleTip.x, 2) +
+              Math.pow(wrist.y - middleTip.y, 2),
+          );
+
+          const now = Date.now();
+          if (distFist < 0.25) {
+            if (!isFist && now - lastFistTime > 1000) {
+              // 1 sec cooldown
+              currentShape = (currentShape + 1) % targets.length;
+              statusText.innerText = `Current Shape: ${shapeNames[currentShape]}`;
+              isFist = true;
+              lastFistTime = now;
+            }
+          } else {
+            isFist = false;
+          }
+
+          // Rotate particles based on hand movement
+          particles.rotation.y = (landmarks[9].x - 0.5) * 3;
+          particles.rotation.x = (landmarks[9].y - 0.5) * 2;
+        } else {
+          // Return to default if no hand seen
+          expansionFactor = THREE.MathUtils.lerp(expansionFactor, 1.0, 0.05);
+        }
+      }
+
+      // Initialize MediaPipe Hands
+      const hands = new Hands({
+        locateFile: (file) =>
+          `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
+      });
+      hands.setOptions({
+        maxNumHands: 1,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.7,
+        minTrackingConfidence: 0.7,
+      });
+      hands.onResults(onResults);
+
+      const cameraFeed = new Camera(videoElement, {
+        onFrame: async () => {
+          try {
+            await hands.send({ image: videoElement });
+          } catch (err) {
+            console.error("Hand detection error:", err);
+          }
+        },
+        width: 640,
+        height: 480,
+      });
+
+      // Start camera with better error handling
+      cameraFeed.start().catch((err) => {
+        console.error("Camera error:", err);
+        statusText.innerText = `❌ Kamera Error: ${err.message}. Cek permission atau coba refresh!`;
+        statusText.style.color = "#ff0000";
+      });
+
+      // Timeout warning after 5 seconds
+      setTimeout(() => {
+        if (statusText.innerText.includes("Loading")) {
+          statusText.innerText =
+            "⏱️ Kamera loading lama... Pastikan Anda sudah izinkan akses kamera!";
+          statusText.style.color = "#ffaa00";
+        }
+      }, 5000);
+
+      // --- 5. RENDER LOOP ---
+      const colorObj = new THREE.Color();
+      let time = 0;
+
+      function animate() {
+        requestAnimationFrame(animate);
+        time += 0.05;
+
+        const posAttr = geometry.attributes.position;
+        const colAttr = geometry.attributes.color;
+        const targetArray = targets[currentShape];
+
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          let tx = targetArray[i].x * expansionFactor;
+          let ty = targetArray[i].y * expansionFactor;
+          let tz = targetArray[i].z * expansionFactor;
+
+          // Add subtle animation to Sea and Sky states
+          if (currentShape === 2) {
+            // Sea
+            ty += Math.sin(tx * 0.5 + time) * 0.5;
+          } else if (currentShape === 3) {
+            // Sky
+            tx += Math.sin(time * 0.2 + tz) * 0.2;
+          }
+
+          posAttr.array[i * 3] += (tx - posAttr.array[i * 3]) * 0.06;
+          posAttr.array[i * 3 + 1] += (ty - posAttr.array[i * 3 + 1]) * 0.06;
+          posAttr.array[i * 3 + 2] += (tz - posAttr.array[i * 3 + 2]) * 0.06;
+
+          // Dynamic Colors based on baseHue
+          colorObj.setHSL((baseHue + (i / PARTICLE_COUNT) * 0.2) % 1, 0.8, 0.6);
+          colAttr.array[i * 3] = colorObj.r;
+          colAttr.array[i * 3 + 1] = colorObj.g;
+          colAttr.array[i * 3 + 2] = colorObj.b;
+        }
+
+        posAttr.needsUpdate = true;
+        colAttr.needsUpdate = true;
+
+        // Auto-rotation fallback
+        if (expansionFactor < 1.1) particles.rotation.y += 0.002;
+
+        renderer.render(scene, camera);
+      }
+
+      animate();
+
+      // Handle Window Resize
+      window.addEventListener("resize", () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    </script>
+  </body>
+</html>
